@@ -1,0 +1,13 @@
+# Сессии Telegram (логин аккаунта — никогда не коммитить!)
+*.session
+*.session-journal
+
+# Python
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+
+# Секреты
+.env
+config_secret.py
