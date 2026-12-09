@@ -5,7 +5,9 @@
 - перед публикацией ждёт случайные 7–35 минут;
 - вырезает ссылки на каналы-источники в последних 3 строках;
 - убирает вшитые гиперссылки (текст остаётся обычным);
-- добавляет подпись «Обозреватель» со скрытой ссылкой.
+- добавляет подпись «Обозреватель» со скрытой ссылкой;
+- пропускает посты, где одна и та же ссылка встречается 2+ раза
+  (вшитые гиперссылки, обычные URL и username-ссылки считаются вместе).
 Библиотека: telethon>=1.36
 """
 import asyncio
@@ -13,6 +15,8 @@ import logging
 import random
 import re
 import time
+from collections import Counter
+from urllib.parse import urlparse
 
 from telethon import TelegramClient, events
 from telethon.tl.types import MessageEntityTextUrl, MessageEntityUrl
@@ -26,6 +30,7 @@ SOURCE_CHANNELS = [
     -1002357785295,
     -1001208526041,
     -1001752992242,
+    -1001568170043,
 ]
 
 MAIN_CHANNEL = -1003638616508
@@ -102,6 +107,65 @@ def add_signature(text: str | None, entities: list | None):
     ))
     return new_text, all_entities
 
+# ---- детекция дублирующихся ссылок ----
+def _norm_url(url: str) -> str | None:
+    """Приводит ссылку к каноническому виду для сравнения."""
+    if not url:
+        return None
+    u = url.strip().lower()
+    # username-ссылки: @chan, t.me/chan, telegram.me/chan
+    m = re.match(r"^@([\w]+)$", u) or re.match(r"^(?:https?://)?(?:www\.)?(?:t|telegram)\.me/([\w]+)$", u)
+    if m:
+        return "tg:" + m.group(1)
+    if u.startswith("@"):
+        return "tg:" + u[1:]
+    # обычные URL
+    if not re.match(r"^[a-z][a-z0-9+.-]*://", u):
+        u = "http://" + u
+    try:
+        p = urlparse(u)
+    except ValueError:
+        return u
+    host = p.netloc.removeprefix("www.")
+    path = p.path.rstrip("/")
+    return f"{host}{path}{'?' + p.query if p.query else ''}{'#' + p.fragment if p.fragment else ''}"
+
+_URL_RE = re.compile(
+    r"(?:https?://|www\.)[^\s<>()\[\]]+"          # URL со схемой/www
+    r"|(?:t|telegram)\.me/[\w]+"                  # t.me/..., telegram.me/...
+    r"|@[\w]{3,}"                                 # username-ссылки
+    r"|\b[a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)+(?:/[^\s<>()\[\]]*)?"  # голый домен с путём
+)
+
+def has_duplicate_links(text: str | None, entities) -> bool:
+    """True, если какая-либо ссылка (вшитая гиперссылка, обычный URL
+    или username-ссылка) встречается в посте 2 и более раз."""
+    urls: list[str] = []
+
+    # 1) вшитые гиперссылки
+    if entities:
+        for e in entities:
+            u = getattr(e, "url", None)
+            if u:
+                n = _norm_url(u)
+                if n:
+                    urls.append(n)
+
+    # 2) обычные ссылки в тексте
+    if text:
+        for m in _URL_RE.finditer(text):
+            n = _norm_url(m.group(0))
+            if n:
+                urls.append(n)
+
+    if not urls:
+        return False
+    dupes = {u for u, c in Counter(urls).items() if c >= 2}
+    if dupes:
+        log.info("Найдены дублирующиеся ссылки %s — пост будет пропущен", list(dupes))
+        return True
+    return False
+
 # ---- розыгрыш 34% ----
 def should_repost(chat_id: int, msg_id: int) -> bool:
     roll = random.random()
@@ -145,6 +209,11 @@ async def on_album(event):
     if key in SEEN_IDS:
         return
     SEEN_IDS.add(key)
+
+    if has_duplicate_links(first.text, first.entities):
+        log.info("Альбом id=%s: дублирующиеся ссылки — пропущен", first.id)
+        return
+
     if not should_repost(event.chat_id, first.id):
         return
 
@@ -171,6 +240,11 @@ async def on_post(event):
     if key in SEEN_IDS:
         return
     SEEN_IDS.add(key)
+
+    if has_duplicate_links(msg.text, msg.entities):
+        log.info("Пост id=%s: дублирующиеся ссылки — пропущен", msg.id)
+        return
+
     if not should_repost(event.chat_id, msg.id):
         return
 
