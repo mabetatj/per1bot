@@ -1,17 +1,20 @@
 """
-Юзербот-репостер:
+Юзербот-репостер для GitHub Actions:
 - берёт ТОЛЬКО новые посты из каналов-источников;
-- для каждого поста шанс пересылки 34%;
+- для каждого поста шанс пересылки PROBABILITY (34%);
 - перед публикацией ждёт случайные 7–35 минут;
 - вырезает ссылки на каналы-источники в последних 4 строках;
 - убирает вшитые гиперссылки (текст остаётся обычным);
 - добавляет подпись «Обозреватель» со скрытой ссылкой;
 - пропускает посты, где одна и та же ссылка встречается 2+ раза
-  (вшитые гиперссылки, обычные URL и username-ссылки считаются вместе).
+  (вшитые гиперссылки, обычные URL и username-ссылки считаются вместе);
+- работает через StringSession, все данные — из переменных окружения;
+- локальный bootstrap: BOOTSTRAP=1 python reposter.py → печатает SESSION_STRING.
 Библиотека: telethon>=1.36
 """
 import asyncio
 import logging
+import os
 import random
 import re
 import time
@@ -19,38 +22,46 @@ from collections import Counter
 from urllib.parse import urlparse
 
 from telethon import TelegramClient, events
+from telethon.sessions import StringSession
 from telethon.tl.types import MessageEntityTextUrl, MessageEntityUrl
 
-# ==================== НАСТРОЙКИ ====================
-API_ID = 12345                 # https://my.telegram.org → API development tools
-API_HASH = "abcdef123456"      # оттуда же
+# ==================== НАСТРОЙКИ (из env; локально можно задать .env-стилем) ====================
+# TODO(юзербот): заполните Secrets в GitHub — API_ID, API_HASH, SESSION_STRING,
+# SOURCE_CHANNELS, MAIN_CHANNEL, CHANNEL_LINKS, GH_TOKEN.
+API_ID = int(os.environ["API_ID"]) if os.environ.get("API_ID") else 0            # TODO(юзербот)
+API_HASH = os.environ.get("API_HASH", "")                                        # TODO(юзербот)
 
 SOURCE_CHANNELS = [
-    -1002041552990,
-    -1002357785295,
-    -1001208526041,
-    -1001752992242,
-    -1001568170043,
+    int(x) for x in os.environ.get("SOURCE_CHANNELS", "").replace(" ", "").split(",") if x
 ]
 
-MAIN_CHANNEL = -1003638616508
+MAIN_CHANNEL = int(os.environ["MAIN_CHANNEL"]) if os.environ.get("MAIN_CHANNEL") else 0  # TODO(юзербот)
 
-CHANNEL_LINKS = [                   # ссылки на источники для чистки последних строк
-    "@channel_one",                 # TODO: впишите реальные username ваших каналов
-    "@channel_two",
-]
+CHANNEL_LINKS = [x.strip() for x in os.environ.get("CHANNEL_LINKS", "").split(",") if x.strip()]
 
-PROBABILITY = 0.34          # шанс переслать каждый пост (34%)
-DELAY_MIN = 7 * 60          # мин. задержка, сек
-DELAY_MAX = 35 * 60         # макс. задержка, сек
-SIGNATURE_URL = "https://t.me/+s_C_UdwWklQzZDBh"
-SIGNATURE_WORD = "Обозреватель"
+PROBABILITY = float(os.environ.get("PROBABILITY", "0.34"))
+DELAY_MIN = int(os.environ.get("DELAY_MIN", str(7 * 60)))     # сек
+DELAY_MAX = int(os.environ.get("DELAY_MAX", str(35 * 60)))    # сек
+SIGNATURE_URL = os.environ.get("SIGNATURE_URL", "https://t.me/+s_C_UdwWklQzZDBh")
+SIGNATURE_WORD = os.environ.get("SIGNATURE_WORD", "Обозреватель")
+
+# GitHub Actions: само-триггер нового job до лимита 6ч
+GH_TOKEN = os.environ.get("GH_TOKEN", "")
+GITHUB_REPOSITORY = os.environ.get("GITHUB_REPOSITORY", "mabetatj/per1bot")
+WORKFLOW_FILE = os.environ.get("WORKFLOW_FILE", "bot.yml")
+MAX_LIFETIME = int(os.environ.get("MAX_LIFETIME", str(int(5.5 * 3600))))
+BOOTSTRAP = os.environ.get("BOOTSTRAP") == "1"
 # ===================================================
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("reposter")
 
-client = TelegramClient("reposter_session", API_ID, API_HASH)
+_session_string = os.environ.get("SESSION_STRING", "")
+client = TelegramClient(
+    StringSession(_session_string) if _session_string else StringSession(),
+    API_ID if API_ID else 1,   # заглушка, чтобы клиент создавался до заполнения секретов
+    API_HASH or "placeholder",
+)
 
 START_TIME = time.time()
 SEEN_IDS: set[int] = set()
@@ -166,7 +177,7 @@ def has_duplicate_links(text: str | None, entities) -> bool:
         return True
     return False
 
-# ---- розыгрыш 34% ----
+# ---- розыгрыш шанса ----
 def should_repost(chat_id: int, msg_id: int) -> bool:
     roll = random.random()
     won = roll < PROBABILITY
@@ -267,11 +278,77 @@ async def on_post(event):
 
     asyncio.create_task(publish_with_delay(chat_id, msg.id, send))
 
-async def main():
+# ---- само-перезапуск для GitHub Actions ----
+async def trigger_restart() -> bool:
+    """Триггерит новый запуск workflow через GitHub API. True — успех."""
+    if not GH_TOKEN:
+        log.warning("GH_TOKEN не задан — само-перезапуск невозможен")
+        return False
+    import aiohttp
+    url = f"https://api.github.com/repos/{GITHUB_REPOSITORY}/actions/workflows/{WORKFLOW_FILE}/dispatches"
+    try:
+        async with aiohttp.ClientSession() as s:
+            r = await s.post(
+                url,
+                headers={
+                    "Authorization": f"Bearer {GH_TOKEN}",
+                    "Accept": "application/vnd.github+json",
+                },
+                json={"ref": os.environ.get("GITHUB_REF_NAME", "main")},
+                timeout=aiohttp.ClientTimeout(total=30),
+            )
+            if r.status in (204, 200):
+                log.info("Само-перезапуск триггерен (HTTP %s)", r.status)
+                return True
+            log.error("GitHub API вернул %s: %s", r.status, await r.text())
+    except Exception:
+        log.exception("Не удалось триггернуть перезапуск")
+    return False
+
+async def restart_timer():
+    await asyncio.sleep(MAX_LIFETIME)
+    ok = await trigger_restart()
+    if ok:
+        log.info("Завершаю job: перезапуск уже триггерен")
+        await client.disconnect()
+    else:
+        # попытка позже — резерв перед жёстким лимитом
+        await asyncio.sleep(300)
+        await trigger_restart()
+        log.info("Повторная попытка триггера выполнена; завершаюсь")
+        await client.disconnect()
+
+# ---- bootstrap: одноразовый локальный вход ----
+async def bootstrap():
     await client.start()
     me = await client.get_me()
-    log.info("Юзербот запущен: %s", me.username or me.first_name)
+    log.info("Вход выполнен как %s", me.username or me.first_name)
+    print("\n================ SESSION_STRING (скопируйте в GitHub Secrets) ================")
+    print(client.session.save())
+    print("================================================================================\n")
+    await client.disconnect()
+
+async def main():
+    # валидация конфигурации до старта
+    missing = [n for n, v in [
+        ("API_ID", API_ID), ("API_HASH", API_HASH), ("MAIN_CHANNEL", MAIN_CHANNEL),
+    ] if not v]
+    if not SOURCE_CHANNELS:
+        missing.append("SOURCE_CHANNELS")
+    if missing:
+        log.error("Не заполнены Secrets/env: %s — бот не может стартовать", ", ".join(missing))
+        raise SystemExit(1)
+
+    await client.start()
+    me = await client.get_me()
+    log.info("Юзербот запущен: %s (шанс %.0f%%, задержка %d–%d мин)",
+             me.username or me.first_name, PROBABILITY * 100, DELAY_MIN // 60, DELAY_MAX // 60)
+    if os.environ.get("GITHUB_ACTIONS") == "1":
+        asyncio.create_task(restart_timer())
     await client.run_until_disconnected()
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    if BOOTSTRAP:
+        asyncio.run(bootstrap())
+    else:
+        asyncio.run(main())
