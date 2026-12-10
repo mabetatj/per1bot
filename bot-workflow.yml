@@ -1,0 +1,33 @@
+name: per1bot
+
+on:
+  workflow_dispatch:        # ручной запуск и само-триггер из bot
+  schedule:
+    - cron: "0 */6 * * *"   # страховочный перезапуск раз в 6 часов
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350    # чуть меньше жёсткого лимита 6ч
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install deps
+        run: pip install -r requirements.txt
+
+      - name: Run userbot
+        run: python reposter.py
+        env:
+          API_ID: ${{ secrets.API_ID }}
+          API_HASH: ${{ secrets.API_HASH }}
+          SESSION_STRING: ${{ secrets.SESSION_STRING }}
+          SOURCE_CHANNELS: ${{ secrets.SOURCE_CHANNELS }}
+          MAIN_CHANNEL: ${{ secrets.MAIN_CHANNEL }}
+          CHANNEL_LINKS: ${{ secrets.CHANNEL_LINKS }}
+          PROBABILITY: ${{ secrets.PROBABILITY }}
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
