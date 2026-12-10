@@ -3,7 +3,7 @@
 - берёт ТОЛЬКО новые посты из каналов-источников;
 - для каждого поста шанс пересылки 34%;
 - перед публикацией ждёт случайные 7–35 минут;
-- вырезает ссылки на каналы-источники в последних 3 строках;
+- вырезает ссылки на каналы-источники в последних 4 строках;
 - убирает вшитые гиперссылки (текст остаётся обычным);
 - добавляет подпись «Обозреватель» со скрытой ссылкой;
 - пропускает посты, где одна и та же ссылка встречается 2+ раза
@@ -55,7 +55,7 @@ client = TelegramClient("reposter_session", API_ID, API_HASH)
 START_TIME = time.time()
 SEEN_IDS: set[int] = set()
 
-# ---- чистка ссылок на источники в последних 3 строках ----
+# ---- чистка ссылок на источники в последних 4 строках ----
 def _normalize(s: str) -> str:
     s = s.strip().lower()
     s = re.sub(r"^https?://(www\.)?t\.me/", "t.me/", s)
@@ -79,7 +79,7 @@ def clean_text(text: str | None) -> str | None:
     if not text:
         return text
     lines = text.rstrip().split("\n")
-    tail_start = max(0, len(lines) - 3)
+    tail_start = max(0, len(lines) - 4)
     for i in range(len(lines) - 1, tail_start - 1, -1):
         if is_our_channel_link(lines[i]):
             del lines[i:]
