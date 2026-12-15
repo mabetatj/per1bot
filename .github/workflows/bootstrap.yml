@@ -1,0 +1,61 @@
+name: bootstrap
+
+on:
+  workflow_dispatch:
+    inputs:
+      phone:
+        description: "Phone (e.g. +79991234567)"
+        required: true
+      code:
+        description: "Code from Telegram (empty on FIRST run)"
+        required: false
+        default: ""
+      phone_code_hash:
+        description: "phone_code_hash from first run log"
+        required: false
+        default: ""
+      password:
+        description: "2FA password (only if enabled)"
+        required: false
+        default: ""
+
+jobs:
+  bootstrap:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install deps
+        run: pip install telethon
+      - name: Bootstrap
+        env:
+          API_ID: ${{ secrets.API_ID }}
+          API_HASH: ${{ secrets.API_HASH }}
+          PHONE: ${{ inputs.phone }}
+          CODE: ${{ inputs.code }}
+          PHONE_CODE_HASH: ${{ inputs.phone_code_hash }}
+          PASSWORD: ${{ inputs.password }}
+        run: |
+          python - <<'EOF'
+          import asyncio, os
+          from telethon import TelegramClient
+          from telethon.sessions import StringSession
+
+
+          API_ID = int(os.environ["API_ID"])
+          API_HASH = os.environ["API_HASH"]
+          PHONE = os.environ["PHONE"].strip()
+          CODE = os.environ.get("CODE", "").strip()
+          PHONE_CODE_HASH = os.environ.get("PHONE_CODE_HASH", "").strip()
+          PASSWORD = os.environ.get("PASSWORD", "").strip() or None
+          async def main():
+
+           client = TelegramClient(StringSession(), API_ID, API_HASH)
+           await client.connect()
+           ok = await client.is_user_authorized()
+           if not ok and not CODE:
+                  sent = await client.send_code_request(PHONE)
+                  print("STEP1_OK
+                  
