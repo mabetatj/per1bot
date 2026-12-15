@@ -67,8 +67,8 @@ Add file → Create new file → путь `.github/workflows/bot.yml`).
 
 ```bash
 export API_ID=... API_HASH=... SESSION_STRING=...
-export SOURCE_CHANNELS=-1002041552990,-1002357785295
-export MAIN_CHANNEL=-1003638616508
+export SOURCE_CHANNELS=-
+export MAIN_CHANNEL=-
 export CHANNEL_LINKS=@chan1,@chan2
 python reposter.py
 ```
