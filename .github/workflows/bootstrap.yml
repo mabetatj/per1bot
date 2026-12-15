@@ -4,18 +4,18 @@ on:
   workflow_dispatch:
     inputs:
       phone:
-        description: "Phone (e.g. +79991234567)"
+        description: "Phone"
         required: true
       code:
-        description: "Code from Telegram (empty on FIRST run)"
+        description: "Code (empty first run)"
         required: false
         default: ""
       phone_code_hash:
-        description: "phone_code_hash from first run log"
+        description: "hash from first run"
         required: false
         default: ""
       password:
-        description: "2FA password (only if enabled)"
+        description: "2FA password"
         required: false
         default: ""
 
@@ -43,19 +43,38 @@ jobs:
           from telethon import TelegramClient
           from telethon.sessions import StringSession
 
-
           API_ID = int(os.environ["API_ID"])
           API_HASH = os.environ["API_HASH"]
           PHONE = os.environ["PHONE"].strip()
           CODE = os.environ.get("CODE", "").strip()
           PHONE_CODE_HASH = os.environ.get("PHONE_CODE_HASH", "").strip()
-          PASSWORD = os.environ.get("PASSWORD", "").strip() or None
+          PASSWORD = os.environ.get("PASSWORD", "").strip() or None       
           async def main():
-
-           client = TelegramClient(StringSession(), API_ID, API_HASH)
-           await client.connect()
-           ok = await client.is_user_authorized()
-           if not ok and not CODE:
-                  sent = await client.send_code_request(PHONE)
-                  print("STEP1_OK
-                  
+              client = TelegramClient(StringSession(), API_ID, API_HASH)
+              await client.connect()
+              ok = await client.is_user_authorized()
+              if not ok and not CODE:
+              sent = await client.send_code_request(PHONE)
+                  print("STEP1_OK")
+                  print("phone_code_hash=" + sent.phone_code_hash)
+                  elif not ok and CODE:
+                  try:
+                      await client.sign_in(PHONE, CODE, phone_code_hash=PHONE_CODE_HASH)
+                  except Exception as e:
+                      name = type(e).__name__
+                      if "password" in str(e).lower() or "SessionPassword" in name:
+                          if PASSWORD:
+                              await client.sign_in(password=PASSWORD)
+                              else:
+                              print("NEED_2FA_PASSWORD")
+                              else:
+                              print("SIGN_IN_ERROR:", name, str(e))
+                              if await client.is_user_authorized():
+                  me = await client.get_me()
+                  print("SESSION_STRING_BEGIN")
+                  print(client.session.save())
+                  print("SESSION_STRING_END")
+                  print("LOGGED_IN_AS", me.first_name, me.username)
+                  await client.disconnect()
+                  asyncio.run(main())
+                  EOF
