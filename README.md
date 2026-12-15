@@ -28,8 +28,8 @@
    | `API_ID` | id с https://my.telegram.org (API development tools) |
    | `API_HASH` | hash оттуда же |
    | `SESSION_STRING` | строка сессии (получить через bootstrap, см. ниже) |
-   | `SOURCE_CHANNELS` | id каналов-источников через запятую: `-1002041552990,-1002357785295,...` |
-   | `MAIN_CHANNEL` | id основного канала: `-1003638616508` |
+   | `SOURCE_CHANNELS` | id каналов-источников через запятую: `-,...` |
+   | `MAIN_CHANNEL` | id основного канала: `` |
    | `CHANNEL_LINKS` | ссылки источников через запятую: `@chan1,t.me/chan2` (для чистки хвостов) |
    | `GH_TOKEN` | Personal Access Token с правом `workflow` (для само-перезапуска job'а) |
    | `PROBABILITY` *(опц.)* | по умолчанию `0.34` |
